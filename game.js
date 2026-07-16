@@ -1,29 +1,16 @@
 (function () {
-  const GRID_SIZE = 20;
-  const MOVE_MS = 120;
+  const STORAGE_KEY = 'clover-web-rainbow-high-score';
+  const PLAYER_RADIUS = 16;
+  const ENEMY_RADIUS = 12;
+  const PLAYER_SPEED = 280;
   const ENEMY_MIN_MS = 5000;
   const ENEMY_MAX_MS = 10000;
   const ENEMY_RESPAWN_DELAY = 3000;
-  const STORAGE_KEY = 'clover-web-snake-high-score';
   const DIRECTIONS = {
     up: { x: 0, y: -1 },
     down: { x: 0, y: 1 },
     left: { x: -1, y: 0 },
     right: { x: 1, y: 0 },
-  };
-  const KEY_TO_DIR = {
-    ArrowUp: 'up',
-    ArrowDown: 'down',
-    ArrowLeft: 'left',
-    ArrowRight: 'right',
-    w: 'up',
-    a: 'left',
-    s: 'down',
-    d: 'right',
-    W: 'up',
-    A: 'left',
-    S: 'down',
-    D: 'right',
   };
 
   function init(root) {
@@ -42,46 +29,34 @@
     const stage = root.querySelector('.board-frame');
     const context = canvas.getContext('2d');
 
-    let loopId = null;
+    let rafId = null;
     let respawnId = null;
     let resizeObserver = null;
-    let devicePixelRatio = window.devicePixelRatio || 1;
-    let boardPx = 480;
+    let lastFrame = performance.now();
+    let boardSize = 480;
 
     const state = {
       started: false,
       paused: false,
       gameOver: false,
-      score: 0,
+      elapsedMs: 0,
       highScore: Number(localStorage.getItem(STORAGE_KEY) || 0),
-      snake: [],
-      direction: DIRECTIONS.right,
-      queuedDirection: DIRECTIONS.right,
-      food: null,
+      player: { x: 0, y: 0, targetX: 0, targetY: 0 },
       enemies: [],
     };
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
 
     function randomInt(min, max) {
       return Math.floor(Math.random() * (max - min + 1)) + min;
     }
 
-    function sameCell(a, b) {
-      return a.x === b.x && a.y === b.y;
-    }
-
-    function cloneDir(direction) {
-      return { x: direction.x, y: direction.y };
-    }
-
-    function isOpposite(next, current) {
-      return next.x + current.x === 0 && next.y + current.y === 0;
-    }
-
-    function updateHud(message) {
-      scoreEl.textContent = String(state.score);
-      highScoreEl.textContent = String(state.highScore);
-      statusEl.textContent = message;
-      enemyCountEl.textContent = String(state.enemies.filter((enemy) => enemy.alive).length);
+    function distance(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.hypot(dx, dy);
     }
 
     function setOverlay(message, hidden) {
@@ -89,63 +64,57 @@
       overlay.classList.toggle('is-hidden', hidden);
     }
 
+    function updateHud(message) {
+      const score = Math.floor(state.elapsedMs / 1000);
+      scoreEl.textContent = String(score);
+      highScoreEl.textContent = String(state.highScore);
+      statusEl.textContent = message;
+      enemyCountEl.textContent = String(state.enemies.filter((enemy) => enemy.alive).length);
+    }
+
     function saveHighScore() {
       localStorage.setItem(STORAGE_KEY, String(state.highScore));
     }
 
-    function occupiedBySnake(cell) {
-      return state.snake.some((segment) => sameCell(segment, cell));
-    }
-
-    function occupiedByEnemy(cell, enemyList = state.enemies) {
-      return enemyList.some((enemy) => enemy.alive && sameCell(enemy, cell));
-    }
-
-    function occupiedByFood(cell) {
-      return state.food && sameCell(state.food, cell);
-    }
-
-    function randomEmptyCell(enemyList = state.enemies) {
-      for (let attempts = 0; attempts < 500; attempts += 1) {
-        const candidate = {
-          x: randomInt(0, GRID_SIZE - 1),
-          y: randomInt(0, GRID_SIZE - 1),
-        };
-        if (!occupiedBySnake(candidate) && !occupiedByEnemy(candidate, enemyList) && !occupiedByFood(candidate)) {
-          return candidate;
-        }
-      }
-      return { x: 0, y: 0 };
-    }
-
-    function spawnFood(enemyList = state.enemies) {
-      return randomEmptyCell(enemyList);
-    }
-
-    function createEnemy() {
-      const dirs = Object.values(DIRECTIONS);
+    function createEnemy(now) {
+      const dir = Object.values(DIRECTIONS)[randomInt(0, 3)];
       return {
         x: 0,
         y: 0,
-        direction: cloneDir(dirs[randomInt(0, dirs.length - 1)]),
+        vx: dir.x * randomInt(65, 110),
+        vy: dir.y * randomInt(65, 110),
         alive: true,
         fading: false,
         flashUntil: 0,
-        moveAt: 0,
-        expiresAt: Date.now() + randomInt(ENEMY_MIN_MS, ENEMY_MAX_MS),
+        moveAt: now + randomInt(160, 360),
+        expiresAt: now + randomInt(ENEMY_MIN_MS, ENEMY_MAX_MS),
       };
     }
 
-    function spawnEnemies() {
+    function randomEmptyPoint(enemies = state.enemies) {
+      for (let attempts = 0; attempts < 500; attempts += 1) {
+        const candidate = {
+          x: randomInt(ENEMY_RADIUS, boardSize - ENEMY_RADIUS),
+          y: randomInt(ENEMY_RADIUS, boardSize - ENEMY_RADIUS),
+        };
+        const playerPoint = { x: state.player.x || boardSize / 2, y: state.player.y || boardSize / 2 };
+        const tooCloseToPlayer = distance(candidate, playerPoint) < PLAYER_RADIUS + ENEMY_RADIUS + 24;
+        const tooCloseToEnemy = enemies.some((enemy) => enemy.alive && distance(candidate, enemy) < ENEMY_RADIUS * 2 + 10);
+        if (!tooCloseToPlayer && !tooCloseToEnemy) {
+          return candidate;
+        }
+      }
+      return { x: boardSize / 2, y: boardSize / 2 };
+    }
+
+    function spawnEnemies(now) {
       const enemies = [];
       while (enemies.length < 4) {
-        const enemy = createEnemy();
-        const cell = randomEmptyCell(enemies);
-        enemy.x = cell.x;
-        enemy.y = cell.y;
-        if (!enemies.some((item) => sameCell(item, enemy))) {
-          enemies.push(enemy);
-        }
+        const enemy = createEnemy(now);
+        const point = randomEmptyPoint(enemies);
+        enemy.x = point.x;
+        enemy.y = point.y;
+        enemies.push(enemy);
       }
       return enemies;
     }
@@ -157,28 +126,47 @@
       }
     }
 
-    function ensureRespawn() {
-      const aliveCount = state.enemies.filter((enemy) => enemy.alive).length;
-      if (aliveCount === 0 && !respawnId) {
-        respawnId = setTimeout(() => {
-          state.enemies = spawnEnemies();
-          respawnId = null;
-          updateHud(state.gameOver ? 'Game Over' : state.paused ? 'Paused' : 'Playing');
-          render();
-        }, ENEMY_RESPAWN_DELAY);
-      }
+    function scheduleRespawn() {
+      if (respawnId) return;
+      if (state.enemies.some((enemy) => enemy.alive)) return;
+      respawnId = setTimeout(() => {
+        state.enemies = spawnEnemies(performance.now());
+        respawnId = null;
+        render();
+        updateHud(state.gameOver ? '게임 종료' : '진행 중');
+      }, ENEMY_RESPAWN_DELAY);
     }
 
     function setBoardSize() {
+      const previousSize = boardSize;
       const width = stage.clientWidth - 28;
       const size = Math.max(280, Math.min(520, Math.floor(width)));
-      boardPx = size;
-      devicePixelRatio = window.devicePixelRatio || 1;
-      canvas.width = Math.round(size * devicePixelRatio);
-      canvas.height = Math.round(size * devicePixelRatio);
+      boardSize = size;
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(size * ratio);
+      canvas.height = Math.round(size * ratio);
       canvas.style.width = `${size}px`;
       canvas.style.height = `${size}px`;
-      context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      if (previousSize && previousSize !== size) {
+        const scale = size / previousSize;
+        state.player.x *= scale;
+        state.player.y *= scale;
+        state.player.targetX *= scale;
+        state.player.targetY *= scale;
+        state.enemies.forEach((enemy) => {
+          enemy.x *= scale;
+          enemy.y *= scale;
+        });
+      }
+      state.player.x = state.player.x || size / 2;
+      state.player.y = state.player.y || size / 2;
+      state.player.targetX = clamp(state.player.targetX || size / 2, PLAYER_RADIUS, size - PLAYER_RADIUS);
+      state.player.targetY = clamp(state.player.targetY || size / 2, PLAYER_RADIUS, size - PLAYER_RADIUS);
+      state.enemies.forEach((enemy) => {
+        enemy.x = clamp(enemy.x, ENEMY_RADIUS, size - ENEMY_RADIUS);
+        enemy.y = clamp(enemy.y, ENEMY_RADIUS, size - ENEMY_RADIUS);
+      });
       render();
     }
 
@@ -187,34 +175,189 @@
       state.started = false;
       state.paused = false;
       state.gameOver = false;
-      state.score = 0;
-      state.direction = cloneDir(DIRECTIONS.right);
-      state.queuedDirection = cloneDir(DIRECTIONS.right);
-      state.snake = [
-        { x: 8, y: 10 },
-        { x: 7, y: 10 },
-        { x: 6, y: 10 },
-      ];
-      state.enemies = spawnEnemies();
-      state.food = spawnFood(state.enemies);
+      state.elapsedMs = 0;
+      state.player = {
+        x: boardSize / 2,
+        y: boardSize / 2,
+        targetX: boardSize / 2,
+        targetY: boardSize / 2,
+      };
+      state.enemies = spawnEnemies(performance.now());
       if (!keepOverlay) {
-        setOverlay('Press Start to begin.', false);
+        setOverlay('시작 버튼을 눌러 게임을 시작하세요.', false);
       }
-      updateHud('Ready');
+      updateHud('준비');
       render();
     }
 
     function clearLoop() {
-      if (loopId) {
-        clearInterval(loopId);
-        loopId = null;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
       }
     }
 
     function ensureLoop() {
-      if (!loopId) {
-        loopId = setInterval(tick, MOVE_MS);
+      if (!rafId) {
+        lastFrame = performance.now();
+        rafId = requestAnimationFrame(tick);
       }
+    }
+
+    function movePlayer(dt) {
+      const dx = state.player.targetX - state.player.x;
+      const dy = state.player.targetY - state.player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0) {
+        const step = PLAYER_SPEED * dt;
+        if (step >= dist) {
+          state.player.x = state.player.targetX;
+          state.player.y = state.player.targetY;
+        } else {
+          state.player.x += (dx / dist) * step;
+          state.player.y += (dy / dist) * step;
+        }
+      }
+
+      if (
+        state.player.x - PLAYER_RADIUS <= 0 ||
+        state.player.x + PLAYER_RADIUS >= boardSize ||
+        state.player.y - PLAYER_RADIUS <= 0 ||
+        state.player.y + PLAYER_RADIUS >= boardSize
+      ) {
+        endGame();
+      }
+    }
+
+    function randomTurn(enemy) {
+      const directions = Object.values(DIRECTIONS);
+      const dir = directions[randomInt(0, directions.length - 1)];
+      enemy.vx = dir.x * randomInt(60, 120);
+      enemy.vy = dir.y * randomInt(60, 120);
+    }
+
+    function killEnemy(enemy, reason, now) {
+      if (!enemy.alive) return;
+      enemy.alive = false;
+      enemy.fading = true;
+      enemy.flashUntil = now + (reason === 'collision' ? 450 : 380);
+    }
+
+    function updateEnemies(dt, now) {
+      state.enemies.forEach((enemy) => {
+        if (!enemy.alive) return;
+
+        if (now >= enemy.expiresAt) {
+          killEnemy(enemy, 'timeout', now);
+          return;
+        }
+
+        if (now >= enemy.moveAt) {
+          randomTurn(enemy);
+          enemy.moveAt = now + randomInt(160, 360);
+        }
+
+        enemy.x += enemy.vx * dt;
+        enemy.y += enemy.vy * dt;
+
+        if (enemy.x - ENEMY_RADIUS <= 0 || enemy.x + ENEMY_RADIUS >= boardSize) {
+          enemy.vx *= -1;
+          enemy.x = clamp(enemy.x, ENEMY_RADIUS, boardSize - ENEMY_RADIUS);
+        }
+
+        if (enemy.y - ENEMY_RADIUS <= 0 || enemy.y + ENEMY_RADIUS >= boardSize) {
+          enemy.vy *= -1;
+          enemy.y = clamp(enemy.y, ENEMY_RADIUS, boardSize - ENEMY_RADIUS);
+        }
+
+        if (distance(state.player, enemy) <= PLAYER_RADIUS + ENEMY_RADIUS - 2) {
+          killEnemy(enemy, 'collision', now);
+          endGame();
+        }
+      });
+
+      state.enemies = state.enemies.filter((enemy) => enemy.alive || now < enemy.flashUntil);
+      scheduleRespawn();
+      updateHud(state.gameOver ? '게임 종료' : state.paused ? '일시정지' : state.started ? '진행 중' : '준비');
+    }
+
+    function drawPlayer() {
+      const gradient = context.createLinearGradient(
+        state.player.x - PLAYER_RADIUS,
+        state.player.y - PLAYER_RADIUS,
+        state.player.x + PLAYER_RADIUS,
+        state.player.y + PLAYER_RADIUS
+      );
+      gradient.addColorStop(0, '#ff5f6d');
+      gradient.addColorStop(0.18, '#ffb36b');
+      gradient.addColorStop(0.36, '#ffe66d');
+      gradient.addColorStop(0.54, '#7ee081');
+      gradient.addColorStop(0.72, '#64b5f6');
+      gradient.addColorStop(1, '#c084fc');
+
+      context.beginPath();
+      context.arc(state.player.x, state.player.y, PLAYER_RADIUS, 0, Math.PI * 2);
+      context.fillStyle = gradient;
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      context.stroke();
+    }
+
+    function drawEnemy(enemy, now) {
+      const fading = !enemy.alive;
+      const pulse = fading ? Math.max(0, (enemy.flashUntil - now) / 450) : 1;
+      context.beginPath();
+      context.arc(enemy.x, enemy.y, ENEMY_RADIUS, 0, Math.PI * 2);
+      context.fillStyle = fading ? `rgba(247, 189, 164, ${pulse})` : 'rgba(164, 206, 194, 0.96)';
+      context.fill();
+      context.lineWidth = 1;
+      context.strokeStyle = fading ? 'rgba(223, 141, 112, 0.8)' : 'rgba(79, 121, 111, 0.6)';
+      context.stroke();
+    }
+
+    function renderBoard() {
+      const gradient = context.createLinearGradient(0, 0, boardSize, boardSize);
+      gradient.addColorStop(0, '#fffaf5');
+      gradient.addColorStop(1, '#f2eadf');
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, boardSize, boardSize);
+
+      context.strokeStyle = 'rgba(90, 102, 108, 0.08)';
+      context.lineWidth = 1;
+      const step = boardSize / 20;
+      for (let i = 0; i <= 20; i += 1) {
+        const offset = i * step;
+        context.beginPath();
+        context.moveTo(offset, 0);
+        context.lineTo(offset, boardSize);
+        context.stroke();
+        context.beginPath();
+        context.moveTo(0, offset);
+        context.lineTo(boardSize, offset);
+        context.stroke();
+      }
+    }
+
+    function render(now = performance.now()) {
+      renderBoard();
+      state.enemies.forEach((enemy) => drawEnemy(enemy, now));
+      drawPlayer();
+    }
+
+    function endGame() {
+      if (state.gameOver) return;
+      state.gameOver = true;
+      state.started = true;
+      state.paused = false;
+      clearLoop();
+      if (Math.floor(state.elapsedMs / 1000) > state.highScore) {
+        state.highScore = Math.floor(state.elapsedMs / 1000);
+        saveHighScore();
+      }
+      setOverlay('게임 종료. 다시 시작을 눌러 주세요.', false);
+      updateHud('게임 종료');
+      render();
     }
 
     function startGame() {
@@ -223,8 +366,8 @@
         state.started = true;
       }
       state.paused = false;
-      updateHud('Playing');
-      setOverlay('Playing', true);
+      setOverlay('진행 중', true);
+      updateHud('진행 중');
       ensureLoop();
       render();
     }
@@ -234,11 +377,11 @@
       state.paused = !state.paused;
       if (state.paused) {
         clearLoop();
-        updateHud('Paused');
-        setOverlay('Paused. Press Start or Pause to resume.', false);
+        setOverlay('일시정지되었습니다. 시작 또는 일시정지 버튼을 눌러 이어서 플레이하세요.', false);
+        updateHud('일시정지');
       } else {
-        updateHud('Playing');
-        setOverlay('Playing', true);
+        setOverlay('진행 중', true);
+        updateHud('진행 중');
         ensureLoop();
       }
       render();
@@ -249,216 +392,66 @@
       resetRound({ keepOverlay: true });
       state.started = true;
       state.paused = false;
-      updateHud('Playing');
-      setOverlay('Playing', true);
+      setOverlay('진행 중', true);
+      updateHud('진행 중');
       ensureLoop();
       render();
     }
 
-    function endGame() {
-      state.gameOver = true;
-      state.started = true;
-      state.paused = false;
-      clearLoop();
-      if (state.score > state.highScore) {
-        state.highScore = state.score;
-        saveHighScore();
-      }
-      updateHud('Game Over');
-      setOverlay('Game over. Press Restart.', false);
-      render();
+    function setTargetFromClientPoint(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const x = ((clientX - rect.left) / rect.width) * boardSize;
+      const y = ((clientY - rect.top) / rect.height) * boardSize;
+      state.player.targetX = clamp(x, PLAYER_RADIUS, boardSize - PLAYER_RADIUS);
+      state.player.targetY = clamp(y, PLAYER_RADIUS, boardSize - PLAYER_RADIUS);
     }
 
-    function queueDirection(name) {
-      const next = DIRECTIONS[name];
-      if (!next) return;
-      const current = state.queuedDirection || state.direction;
-      if (isOpposite(next, current)) return;
-      state.queuedDirection = cloneDir(next);
+    function nudgeTarget(dx, dy) {
+      state.player.targetX = clamp(state.player.targetX + dx, PLAYER_RADIUS, boardSize - PLAYER_RADIUS);
+      state.player.targetY = clamp(state.player.targetY + dy, PLAYER_RADIUS, boardSize - PLAYER_RADIUS);
     }
 
-    function moveSnake() {
-      state.direction = cloneDir(state.queuedDirection);
-      const head = state.snake[0];
-      const nextHead = {
-        x: head.x + state.direction.x,
-        y: head.y + state.direction.y,
-      };
-
-      if (nextHead.x < 0 || nextHead.x >= GRID_SIZE || nextHead.y < 0 || nextHead.y >= GRID_SIZE) {
-        endGame();
-        return;
-      }
-
-      if (state.snake.some((segment) => sameCell(segment, nextHead))) {
-        endGame();
-        return;
-      }
-
-      state.snake.unshift(nextHead);
-
-      if (sameCell(nextHead, state.food)) {
-        state.score += 10;
-        state.food = spawnFood();
-        if (state.score > state.highScore) {
-          state.highScore = state.score;
-          saveHighScore();
-        }
-      } else {
-        state.snake.pop();
+    function onPointerMove(event) {
+      event.preventDefault();
+      setTargetFromClientPoint(event.clientX, event.clientY);
+      if (!state.started || state.gameOver) {
+        startGame();
       }
     }
 
-    function randomTurn(enemy) {
-      const directions = Object.values(DIRECTIONS);
-      const valid = directions.filter((dir) => {
-        const nextX = enemy.x + dir.x;
-        const nextY = enemy.y + dir.y;
-        return nextX >= 0 && nextX < GRID_SIZE && nextY >= 0 && nextY < GRID_SIZE;
-      });
-      if (valid.length === 0) return;
-      enemy.direction = cloneDir(valid[randomInt(0, valid.length - 1)]);
-    }
-
-    function killEnemy(enemy, reason) {
-      if (!enemy.alive) return;
-      enemy.alive = false;
-      enemy.fading = true;
-      enemy.flashUntil = Date.now() + (reason === 'collision' ? 500 : 420);
-    }
-
-    function updateEnemies() {
-      const now = Date.now();
-
-      state.enemies.forEach((enemy) => {
-        if (enemy.alive) {
-          if (now >= enemy.expiresAt) {
-            killEnemy(enemy, 'timeout');
-          } else if (now >= enemy.moveAt) {
-            if (Math.random() < 0.35) {
-              randomTurn(enemy);
-            }
-
-            const next = {
-              x: enemy.x + enemy.direction.x,
-              y: enemy.y + enemy.direction.y,
-            };
-
-            if (next.x < 0 || next.x >= GRID_SIZE || next.y < 0 || next.y >= GRID_SIZE) {
-              randomTurn(enemy);
-            } else {
-              enemy.x = next.x;
-              enemy.y = next.y;
-            }
-
-            enemy.moveAt = now + randomInt(160, 320);
-          }
-
-          const head = state.snake[0];
-          if (head && sameCell(head, enemy)) {
-            killEnemy(enemy, 'collision');
-            state.score += 5;
-            if (state.score > state.highScore) {
-              state.highScore = state.score;
-              saveHighScore();
-            }
-          }
-        }
-      });
-
-      state.enemies = state.enemies.filter((enemy) => {
-        if (enemy.alive) return true;
-        return now < enemy.flashUntil;
-      });
-
-      ensureRespawn();
-      updateHud(state.gameOver ? 'Game Over' : state.paused ? 'Paused' : state.started ? 'Playing' : 'Ready');
-    }
-
-    function tick() {
-      if (!state.started || state.paused || state.gameOver) return;
-      moveSnake();
-      if (state.gameOver) return;
-      updateEnemies();
-      render();
-      updateHud('Playing');
-    }
-
-    function drawCell(x, y, radius, fill, stroke = 'transparent') {
-      const size = boardPx / GRID_SIZE;
-      const inset = 3;
-      const px = x * size + inset;
-      const py = y * size + inset;
-      const cellSize = size - inset * 2;
-      context.beginPath();
-      context.roundRect(px, py, cellSize, cellSize, radius);
-      context.fillStyle = fill;
-      context.fill();
-      if (stroke !== 'transparent') {
-        context.strokeStyle = stroke;
-        context.lineWidth = 1;
-        context.stroke();
+    function onPointerDown(event) {
+      event.preventDefault();
+      setTargetFromClientPoint(event.clientX, event.clientY);
+      if (!state.started || state.gameOver) {
+        startGame();
       }
     }
 
-    function renderBoard() {
-      const size = boardPx / GRID_SIZE;
-      context.clearRect(0, 0, boardPx, boardPx);
-
-      const gradient = context.createLinearGradient(0, 0, boardPx, boardPx);
-      gradient.addColorStop(0, '#fffaf5');
-      gradient.addColorStop(1, '#f2eadf');
-      context.fillStyle = gradient;
-      context.fillRect(0, 0, boardPx, boardPx);
-
-      context.strokeStyle = 'rgba(90, 102, 108, 0.08)';
-      context.lineWidth = 1;
-      for (let i = 0; i <= GRID_SIZE; i += 1) {
-        const offset = i * size;
-        context.beginPath();
-        context.moveTo(offset, 0);
-        context.lineTo(offset, boardPx);
-        context.stroke();
-        context.beginPath();
-        context.moveTo(0, offset);
-        context.lineTo(boardPx, offset);
-        context.stroke();
+    function onTouchStart(event) {
+      const touch = event.touches[0];
+      if (!touch) return;
+      event.preventDefault();
+      setTargetFromClientPoint(touch.clientX, touch.clientY);
+      if (!state.started || state.gameOver) {
+        startGame();
       }
-    }
-
-    function render() {
-      renderBoard();
-
-      if (state.food) {
-        drawCell(state.food.x, state.food.y, 999, '#efb39d', '#e09176');
-      }
-
-      state.enemies.forEach((enemy) => {
-        const fading = !enemy.alive;
-        const pulse = fading ? 0.55 : Math.max(0.5, Math.abs(Math.sin(Date.now() / 180)));
-        const fill = fading ? `rgba(247, 189, 164, ${pulse})` : `rgba(132, 187, 173, ${0.9})`;
-        const stroke = fading ? 'rgba(223, 141, 112, 0.8)' : 'rgba(79, 121, 111, 0.65)';
-        drawCell(enemy.x, enemy.y, 14, fill, stroke);
-      });
-
-      state.snake.forEach((segment, index) => {
-        const alpha = index === 0 ? 1 : Math.max(0.62, 1 - index * 0.08);
-        const fill = index === 0
-          ? `rgba(88, 137, 123, ${alpha})`
-          : `rgba(147, 205, 189, ${alpha})`;
-        const stroke = index === 0 ? 'rgba(55, 92, 84, 0.55)' : 'rgba(118, 170, 157, 0.35)';
-        drawCell(segment.x, segment.y, 15, fill, stroke);
-      });
     }
 
     function onKeydown(event) {
-      if (KEY_TO_DIR[event.key]) {
-        event.preventDefault();
-        queueDirection(KEY_TO_DIR[event.key]);
-        if (!state.started || state.gameOver) {
-          startGame();
-        }
-      }
+      const keyMap = {
+        ArrowUp: [0, -32],
+        ArrowDown: [0, 32],
+        ArrowLeft: [-32, 0],
+        ArrowRight: [32, 0],
+        w: [0, -32],
+        a: [-32, 0],
+        s: [0, 32],
+        d: [32, 0],
+        W: [0, -32],
+        A: [-32, 0],
+        S: [0, 32],
+        D: [32, 0],
+      };
 
       if (event.key === ' ') {
         event.preventDefault();
@@ -467,6 +460,7 @@
         } else {
           pauseGame();
         }
+        return;
       }
 
       if (event.key === 'Enter') {
@@ -476,7 +470,38 @@
         } else if (!state.started) {
           startGame();
         }
+        return;
       }
+
+      if (keyMap[event.key]) {
+        event.preventDefault();
+        nudgeTarget(keyMap[event.key][0], keyMap[event.key][1]);
+        if (!state.started || state.gameOver) {
+          startGame();
+        }
+      }
+    }
+
+    function tick(now) {
+      rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.032, (now - lastFrame) / 1000);
+      lastFrame = now;
+
+      if (!state.started || state.paused || state.gameOver) {
+        render(now);
+        return;
+      }
+
+      state.elapsedMs += dt * 1000;
+      movePlayer(dt);
+      updateEnemies(dt, now);
+      const score = Math.floor(state.elapsedMs / 1000);
+      if (score > state.highScore) {
+        state.highScore = score;
+        saveHighScore();
+      }
+      updateHud('진행 중');
+      render(now);
     }
 
     startBtn?.addEventListener('click', startGame);
@@ -487,12 +512,33 @@
       const dir = button.getAttribute('data-direction');
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
-        queueDirection(dir);
+        const delta = {
+          up: [0, -36],
+          down: [0, 36],
+          left: [-36, 0],
+          right: [36, 0],
+        }[dir];
+        if (delta) {
+          nudgeTarget(delta[0], delta[1]);
+        }
         if (!state.started || state.gameOver) {
           startGame();
         }
       });
     });
+
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', (event) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      event.preventDefault();
+      setTargetFromClientPoint(touch.clientX, touch.clientY);
+      if (!state.started || state.gameOver) {
+        startGame();
+      }
+    }, { passive: false });
 
     window.addEventListener('keydown', onKeydown);
     window.addEventListener('resize', setBoardSize);
@@ -504,18 +550,15 @@
 
     resetRound();
     state.highScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
-    updateHud('Ready');
-    setOverlay('Press Start to begin.', false);
+    updateHud('준비');
+    setOverlay('시작 버튼을 눌러 게임을 시작하세요.', false);
     setBoardSize();
-
-    root.addEventListener('pointerdown', () => {
-      if (!state.started && !state.gameOver) {
-        root.setAttribute('data-focused', 'true');
-      }
-    });
+    rafId = requestAnimationFrame(tick);
 
     window.addEventListener('beforeunload', () => {
-      clearLoop();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+      }
       cancelRespawn();
       if (resizeObserver) {
         resizeObserver.disconnect();
