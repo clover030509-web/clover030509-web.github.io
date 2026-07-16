@@ -1,30 +1,35 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Clover Web의 반응형 프로페셔널 웹사이트">
+  <meta name="description" content="Clover Web - a pastel, responsive professional site with a playable snake game.">
   <title>Clover Web</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <a class="skip-link" href="#main">본문으로 바로가기</a>
+  <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="site-header">
-    <div class="header-inner">
-      <a class="brand" href="#home" aria-label="Clover Web 홈">
+    <div class="shell header-shell">
+      <a class="brand" href="#home" aria-label="Clover Web home">
         <span class="brand-mark">CW</span>
         <span class="brand-text">Clover Web</span>
       </a>
+
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
-        <span class="sr-only">메뉴 열기</span>
+        <span class="sr-only">Toggle navigation</span>
         <span></span>
         <span></span>
         <span></span>
       </button>
-      <nav class="site-nav" id="site-nav" aria-label="주요 메뉴">
+
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
         <a href="#home">Home</a>
         <a href="#about">About</a>
-        <a href="#projects">Projects</a>
+        <a href="#work">Projects</a>
+        <a href="#work">Experience</a>
+        <a href="#work">Research</a>
         <a href="#games">Games</a>
         <a href="#contact">Contact</a>
       </nav>
@@ -32,84 +37,139 @@
   </header>
 
   <main id="main">
-    <section class="hero section" id="home">
+    <section class="hero section shell" id="home">
       <div class="hero-copy">
-        <p class="eyebrow">Portfolio · Clover Web</p>
-        <h1>심플한 파스텔톤의 반응형 프로페셔널 웹사이트</h1>
-        <p class="lead">정적 HTML, CSS, JavaScript만으로 구성된 사이트입니다. `Games` 메뉴는 다음 루프에서 지렁이 게임으로 확장됩니다.</p>
-      </div>
-      <div class="hero-panel">
-        <div class="panel-card panel-accent">
-          <span>Profile</span>
-          <strong>Clover Web</strong>
-          <p>경력/기술/연락처는 없음</p>
+        <p class="eyebrow">Clover Web</p>
+        <h1>Pastel, responsive, and ready to play.</h1>
+        <p class="lead">
+          This is a static portfolio site built with HTML, CSS, and JavaScript only.
+          The layout stays calm on desktop, tablet, and mobile, while the Games area
+          hosts a complete snake game with keyboard, WASD, and touch controls.
+        </p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#games">Play Games</a>
+          <a class="button button-secondary" href="#work">View Work</a>
         </div>
       </div>
+
+      <aside class="hero-panel">
+        <article class="profile-card">
+          <p class="card-kicker">Profile</p>
+          <h2>Clover Web</h2>
+          <ul class="profile-list">
+            <li>Confirmed name: Clover Web</li>
+            <li>Experience: none provided</li>
+            <li>Skills: none provided</li>
+            <li>Contact: none provided</li>
+          </ul>
+        </article>
+      </aside>
     </section>
 
-    <section class="section" id="about">
+    <section class="section shell" id="about">
       <div class="section-heading">
         <p class="eyebrow">About</p>
-        <h2>소개</h2>
+        <h2>What is confirmed</h2>
       </div>
       <div class="card-grid">
         <article class="info-card">
-          <h3>브랜드</h3>
-          <p>Clover Web</p>
+          <h3>Brand</h3>
+          <p>Clover Web.</p>
         </article>
         <article class="info-card">
-          <h3>방향</h3>
-          <p>깔끔하고 읽기 쉬운 개인 웹사이트</p>
+          <h3>Direction</h3>
+          <p>Simple, soft, and easy to read on any screen.</p>
         </article>
       </div>
     </section>
 
-    <section class="section" id="projects">
+    <section class="section shell" id="work">
       <div class="section-heading">
-        <p class="eyebrow">Projects</p>
-        <h2>프로젝트</h2>
+        <p class="eyebrow">Work</p>
+        <h2>Projects, Experience, and Research</h2>
       </div>
-      <div class="card-grid">
+      <div class="card-grid three-up">
         <article class="info-card">
-          <h3>사이트 구조</h3>
-          <p>상단 내비게이션과 섹션 기반 레이아웃</p>
+          <h3>Projects</h3>
+          <p>Responsive site shell and a playable snake game.</p>
         </article>
         <article class="info-card">
-          <h3>게임 영역</h3>
-          <p>지렁이 게임을 위한 전용 섹션 준비</p>
+          <h3>Experience</h3>
+          <p>[사람 확인 필요] No confirmed experience information was provided.</p>
+        </article>
+        <article class="info-card">
+          <h3>Research</h3>
+          <p>[사람 확인 필요] No confirmed research information was provided.</p>
         </article>
       </div>
     </section>
 
-    <section class="section games-section" id="games">
+    <section class="section shell games-section" id="games">
       <div class="section-heading">
         <p class="eyebrow">Games</p>
-        <h2>Games 메뉴 준비</h2>
+        <h2>Snake game</h2>
       </div>
-      <div class="games-shell">
-        <div>
-          <h3>지렁이 게임</h3>
-          <p>다음 루프에서 키보드와 터치 조작이 가능한 게임을 연결합니다.</p>
+
+      <div class="game-shell" data-snake-root>
+        <div class="game-topbar" aria-live="polite">
+          <div class="metric">
+            <span>Score</span>
+            <strong data-score>0</strong>
+          </div>
+          <div class="metric">
+            <span>High score</span>
+            <strong data-high-score>0</strong>
+          </div>
+          <div class="metric">
+            <span>Status</span>
+            <strong data-status>Ready</strong>
+          </div>
+          <div class="metric">
+            <span>Enemies</span>
+            <strong data-enemy-count>4</strong>
+          </div>
         </div>
-        <div class="games-status">Coming soon</div>
+
+        <div class="board-frame">
+          <canvas class="snake-canvas" data-snake-canvas width="480" height="480" aria-label="Snake game board"></canvas>
+          <div class="board-overlay" data-overlay>Press Start to begin.</div>
+        </div>
+
+        <div class="game-actions">
+          <button type="button" class="button button-primary" data-action="start">Start</button>
+          <button type="button" class="button button-secondary" data-action="pause">Pause</button>
+          <button type="button" class="button button-secondary" data-action="restart">Restart</button>
+        </div>
+
+        <p class="game-note">
+          Use Arrow Keys or WASD on desktop. Use the direction pad on mobile. Opposite direction turns are blocked.
+        </p>
+
+        <div class="direction-pad" aria-label="Mobile controls">
+          <button type="button" class="pad-btn pad-up" data-direction="up" aria-label="Move up">▲</button>
+          <button type="button" class="pad-btn pad-left" data-direction="left" aria-label="Move left">◀</button>
+          <button type="button" class="pad-btn pad-down" data-direction="down" aria-label="Move down">▼</button>
+          <button type="button" class="pad-btn pad-right" data-direction="right" aria-label="Move right">▶</button>
+        </div>
       </div>
     </section>
 
-    <section class="section" id="contact">
+    <section class="section shell" id="contact">
       <div class="section-heading">
         <p class="eyebrow">Contact</p>
-        <h2>연락처</h2>
+        <h2>Contact</h2>
       </div>
-      <div class="info-card">
-        <p>연락처 없음</p>
+      <div class="info-card contact-card">
+        <p>No confirmed contact information was provided.</p>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
+  <footer class="site-footer shell">
     <p>&copy; Clover Web</p>
   </footer>
 
-  <script src="script.js"></script>
+  <script src="game.js" defer></script>
+  <script src="script.js" defer></script>
 </body>
 </html>
